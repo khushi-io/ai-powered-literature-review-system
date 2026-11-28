@@ -22,11 +22,15 @@ cache-first design as every other agent.
 
 import os
 import json
+import hashlib
 import numpy as np
 
 import config
 from retriever import retrieve_papers, _store_name
 from vector_store import embed_text
+import novelty_relationship
+
+NOVELTY_LOGIC_VERSION = "relationship-v1"   # bump when the overlap logic changes (invalidates cached results)
 
 
 def _cache_path(topic, settings):
@@ -75,6 +79,8 @@ def _check_single_hypothesis(hypothesis_obj, force_refresh=False):
             "hypothesis_id": hypothesis_obj["id"],
             "query_used": query,
             "checked": True,
+            "is_close_match": False,
+            "overlap_level": "none",
             "best_match_title": None,
             "similarity": 0.0,
             "verdict": "No candidate papers were found for this query.",
@@ -83,35 +89,32 @@ def _check_single_hypothesis(hypothesis_obj, force_refresh=False):
     hyp_vec = embed_text(hypothesis_obj["hypothesis"])
     hyp_vec = hyp_vec / np.linalg.norm(hyp_vec)
 
-    best_paper = None
-    best_similarity = -1.0
-    for paper in candidates:
-        text = f"{paper['title']}. {paper['abstract']}"
-        vec = embed_text(text)
-        vec = vec / np.linalg.norm(vec)
-        similarity = float(vec @ hyp_vec)
-        if similarity > best_similarity:
-            best_similarity = similarity
-            best_paper = paper
+    def wording_similarity(_text, paper):
+        vec = embed_text(f"{paper['title']}. {paper['abstract']}")
+        return float((vec / np.linalg.norm(vec)) @ hyp_vec)
 
-    is_close_match = best_similarity >= config.NOVELTY_SIMILARITY_THRESHOLD
-    verdict = (
-        "Closely resembles existing published work - review the match before treating this as a new idea."
-        if is_close_match
-        else "No closely similar work was found in what was searched; this does not guarantee the idea is novel."
-    )
+    # The verdict rests on the RELATIONSHIP (both variables linked in one statement);
+    # embedding similarity is reported, but it only ever adds a "wording only" note.
+    a = novelty_relationship.assess_candidates(
+        hypothesis_obj, candidates, similarity_fn=wording_similarity,
+        wording_threshold=config.NOVELTY_SIMILARITY_THRESHOLD)
+    paper = a["best_paper"]
 
     return {
         "hypothesis_id": hypothesis_obj["id"],
         "query_used": query,
         "checked": True,
-        "is_close_match": is_close_match,
-        "similarity": round(best_similarity, 3),
-        "best_match_title": best_paper["title"],
-        "best_match_year": best_paper.get("year"),
-        "best_match_authors": best_paper.get("authors", [])[:3],
-        "best_match_url": best_paper.get("landing_page_url") or best_paper.get("doi"),
-        "verdict": verdict,
+        "is_close_match": a["is_close_match"],
+        "overlap_level": a["overlap_level"],
+        "wording_only_similarity": a["wording_only"],
+        "papers_with_relationship": a["papers_with_relationship"],
+        "linking_sentence": a["linking_sentence"],
+        "similarity": a["similarity"],
+        "best_match_title": paper["title"] if paper else None,
+        "best_match_year": paper.get("year") if paper else None,
+        "best_match_authors": (paper.get("authors", [])[:3] if paper else []),
+        "best_match_url": (paper.get("landing_page_url") or paper.get("doi")) if paper else None,
+        "verdict": a["verdict"],
     }
 
 
@@ -127,11 +130,20 @@ def check_novelty(hyp_result, settings=None, force_refresh=False):
     topic = hyp_result["topic"]
     merged = config.merge_settings(settings)
     cache_file = _cache_path(topic, merged)
+    # Fingerprint of the exact hypotheses being checked: if the Hypothesis
+    # Generator produced different text since the cache was written, the old
+    # novelty results describe other hypotheses and must not be reused.
+    fingerprint = hashlib.md5(
+        (NOVELTY_LOGIC_VERSION + "||" + "||".join(h["hypothesis"] for h in hyp_result["hypotheses"])).encode("utf-8")
+    ).hexdigest()
 
     if os.path.exists(cache_file) and not force_refresh:
-        print(f"[novelty_checker] Cache hit for '{topic}'")
         with open(cache_file, "r", encoding="utf-8") as f:
-            return json.load(f)
+            cached = json.load(f)
+        if cached.get("hypothesis_fingerprint") == fingerprint:
+            print(f"[novelty_checker] Cache hit for '{topic}'")
+            return cached
+        print(f"[novelty_checker] Cached results belong to different hypotheses; re-checking '{topic}'")
 
     per_hypothesis_results = []
     for hypothesis_obj in hyp_result["hypotheses"]:
@@ -146,6 +158,8 @@ def check_novelty(hyp_result, settings=None, force_refresh=False):
         "topic": topic,
         "num_hypotheses_checked": checked_count,
         "num_close_matches_found": close_match_count,
+        "num_partial_overlaps": sum(1 for r in per_hypothesis_results if r.get("overlap_level") == "variables_only"),
+        "hypothesis_fingerprint": fingerprint,
         "per_hypothesis": per_hypothesis_results,
     }
 

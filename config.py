@@ -57,6 +57,14 @@ CRITIC_CACHE_DIR = os.path.join(CACHE_DIR, "critic")
 HYPOTHESIS_CACHE_DIR = os.path.join(CACHE_DIR, "hypothesis")
 EVALUATOR_CACHE_DIR = os.path.join(CACHE_DIR, "evaluator")
 NOVELTY_CACHE_DIR = os.path.join(CACHE_DIR, "novelty")
+
+# --- Hypothesis Generator ---------------------------------------------------
+# Optional: let a small LOCAL language model (runs on this machine, no API, no
+# key) rewrite each rule-based hypothesis more fluently. First use downloads
+# the model once from Hugging Face (~1 GB for flan-t5-base); after that it is
+# offline. If the model cannot load, the rule-based wording is kept.
+HYPOTHESIS_USE_LOCAL_LLM = False
+HYPOTHESIS_LLM_MODEL = "google/flan-t5-base"
 EXPORTS_DIR = os.path.join(BASE_DIR, "exports")
 HISTORY_DIR = os.path.join(BASE_DIR, "history")   # one JSON file per past search (see history.py)
 
@@ -82,9 +90,16 @@ MAX_PAPERS_PER_QUERY = 15           # how many papers Retriever keeps after filt
 MAX_CRITIC_REFINEMENT_LOOPS = 3     # core novelty: self-refinement loop cap
 
 NUM_THEMES = 4                      # how many theme clusters to group papers into
+AUTO_THEME_COUNT = True             # True: choose the number of themes from the data (2..THEME_K_MAX); False: always NUM_THEMES
+THEME_K_MAX = 8                     # upper limit for the automatic choice
 SENTENCES_PER_THEME = 3             # how many summary sentences per theme (TextRank)
 
 NLI_CONTRADICTION_THRESHOLD = 0.5   # confidence above which a claim is flagged
+
+# contradiction_detector.py (paper-vs-paper conflicts)
+CONTRADICTION_NLI_THRESHOLD = 0.7   # average contradiction probability (both directions) to report a conflict
+CONTRADICTION_MIN_SIMILARITY = 0.35 # TF-IDF cosine two findings need before they count as the same subject
+CONTRADICTION_MAX_PAIRS = 60        # cap on pairs sent to the NLI model (each costs two inferences)
 CRITIC_APPROVAL_THRESHOLD = 0.7     # support ratio needed for the Critic to approve
 
 NUM_HYPOTHESES = 3                  # how many hypotheses to draft per run

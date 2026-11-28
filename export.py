@@ -310,6 +310,22 @@ def _specificity_text(spec):
     return text
 
 
+def _theme_title(theme_id, theme):
+    label = theme.get("label")
+    return f"Theme {theme_id}{': ' + label if label else ''} ({theme.get('paper_count')} papers)"
+
+
+def _novelty_badge(n):
+    level = n.get("overlap_level")
+    if level == "relationship_overlap":
+        return "Same relationship already studied"
+    if level == "variables_only":
+        return "Both ideas studied, link not stated"
+    if n.get("wording_only_similarity"):
+        return "Similar words, different question"
+    return "Possible overlap" if n.get("is_close_match") else "No paper links these ideas"
+
+
 def _novelty_lookup(report):
     lookup = {}
     for n in report.get("novelty_check", []) or []:
@@ -341,7 +357,7 @@ def export_to_docx(report):
 
     doc.add_heading("Themes", level=1)
     for theme_id, theme in report.get("themes", {}).items():
-        doc.add_heading(f"Theme {theme_id} ({theme.get('paper_count')} papers)", level=2)
+        doc.add_heading(_theme_title(theme_id, theme), level=2)
         for sentence in theme.get("summary_sentences", []):
             doc.add_paragraph(sentence, style="List Bullet")
 
@@ -358,6 +374,11 @@ def export_to_docx(report):
             doc.add_paragraph(c, style="List Bullet")
 
     doc.add_heading("Generated Hypotheses", level=1)
+    if report.get("hypotheses_abstained"):
+        doc.add_paragraph("No hypothesis shown: " + str(report.get("abstain_reason") or "none passed validation."))
+    if report.get("rejected_hypotheses"):
+        doc.add_paragraph(f"{len(report['rejected_hypotheses'])} drafted idea(s) were rejected by validation "
+                          "(off topic, ungrounded variables, not testable or without evidence).")
     novelty_lookup = _novelty_lookup(report)
     specificity_lookup = _specificity_lookup(report)
     for h in report.get("hypotheses", []):
@@ -368,7 +389,7 @@ def export_to_docx(report):
         n = novelty_lookup.get(h["id"])
         if n and n.get("checked") and n.get("best_match_title"):
             note = doc.add_paragraph()
-            badge = "Possible overlap" if n.get("is_close_match") else "No close match found"
+            badge = _novelty_badge(n)
             year_str = f" ({n.get('best_match_year')})" if n.get("best_match_year") else ""
             run = note.add_run(
                 f"{badge} \u2014 similarity {n.get('similarity')} to "
@@ -506,7 +527,7 @@ def export_to_pdf(report):
 
     h1("Themes")
     for theme_id, theme in report.get("themes", {}).items():
-        h2(f"Theme {theme_id} ({theme.get('paper_count')} papers)")
+        h2(_theme_title(theme_id, theme))
         for sentence in theme.get("summary_sentences", []):
             bullet(sentence)
         pdf.ln(2)
@@ -526,6 +547,11 @@ def export_to_pdf(report):
         pdf.ln(2)
 
     h1("Generated Hypotheses")
+    if report.get("hypotheses_abstained"):
+        body("No hypothesis shown: " + str(report.get("abstain_reason") or "none passed validation."))
+    if report.get("rejected_hypotheses"):
+        body(f"{len(report['rejected_hypotheses'])} drafted idea(s) were rejected by validation "
+             "(off topic, ungrounded variables, not testable or without evidence).")
     novelty_lookup = _novelty_lookup(report)
     specificity_lookup = _specificity_lookup(report)
     for hobj in report.get("hypotheses", []):
@@ -533,7 +559,7 @@ def export_to_pdf(report):
         body(hobj["hypothesis"])
         n = novelty_lookup.get(hobj["id"])
         if n and n.get("checked") and n.get("best_match_title"):
-            badge = "Possible overlap" if n.get("is_close_match") else "No close match found"
+            badge = _novelty_badge(n)
             year_str = f" ({n.get('best_match_year')})" if n.get("best_match_year") else ""
             pdf.set_font("Helvetica", "I", 8)
             pdf.multi_cell(

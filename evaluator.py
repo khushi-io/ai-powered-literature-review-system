@@ -440,7 +440,11 @@ def score_novelty(report):
     if not checked:
         return None
     close = sum(1 for n in checked if n.get("is_close_match"))
-    score = 1 - close / len(checked)
+    # Reports from the relationship-based checker carry "overlap_level": a paper that uses both
+    # variables without linking them is a half-overlap. Older reports fall back to close/not close.
+    credit = {"relationship_overlap": 0.0, "variables_only": 0.5, "none": 1.0}
+    per = [credit.get(n.get("overlap_level"), 0.0 if n.get("is_close_match") else 1.0) for n in checked]
+    score = sum(per) / len(per)
     return {"score": _round(score), "label": _label(score), "checked": len(checked), "close_matches": close}
 
 
@@ -462,7 +466,7 @@ def _how_scored():
          "text": "The Critic's final support ratio: the share of summary sentences that the language-"
                  "inference model judged to be backed up by the source abstracts."},
         {"term": "Novelty",
-         "text": "The share of hypotheses for which no closely matching published paper was found. "
+         "text": "How many hypotheses are not already studied: a published paper that states the same relationship between the two variables counts as overlap (0), one that uses both variables without linking them counts half, otherwise 1. "
                  "\"No close match found\" does not prove originality."},
         {"term": "Overall",
          "text": "A simple average of the scores above, each counted equally. Strong means 0.75 or higher, "

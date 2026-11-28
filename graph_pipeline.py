@@ -153,12 +153,21 @@ def build_report(state):
         "themes": themes,
         "gaps": approved.get("gaps", synthesis.get("gaps", [])),
         "contradictions": approved.get("contradictions", synthesis.get("contradictions", [])),
+        "theme_quality": approved.get("theme_quality", synthesis.get("theme_quality")),
+        "contradiction_evidence": approved.get("contradiction_evidence", synthesis.get("contradiction_evidence", [])),
+        "gap_classification": approved.get("gap_classification", synthesis.get("gap_classification", {"gaps": [], "counts": {}})),
         "critic_approved": critic_result["approved"],
         "critic_iterations": critic_result["iterations_used"],
         "critic_support_ratio": critic_result["final_verdict"]["support_ratio"],
         "discrimination_test": state.get("discrimination_result"),
         "hypotheses": state["hyp_result"]["hypotheses"],
         "key_terms": state["hyp_result"].get("key_terms_extracted", []),
+        "gap_analysis": state["hyp_result"].get("gap_analysis", []),
+        "domain_model": state["hyp_result"].get("domain_model"),
+        "hypothesis_notes": state["hyp_result"].get("notes", []),
+        "rejected_hypotheses": state["hyp_result"].get("rejected_hypotheses", []),
+        "hypotheses_abstained": state["hyp_result"].get("abstained", False),
+        "abstain_reason": state["hyp_result"].get("abstain_reason"),
         "novelty_check": state["novelty_result"]["per_hypothesis"],
     }
 
@@ -258,7 +267,14 @@ def build_graph(progress: Optional[Callable[[str, str, str], None]] = None,
         except Exception as e:
             emit("hypothesis", "error", str(e))
             raise
-        emit("hypothesis", "done", f"{_count(len(result['hypotheses']), 'hypothesis', 'hypotheses')} generated")
+        n_rej = len(result.get("rejected_hypotheses", []))
+        if not result["hypotheses"]:
+            emit("hypothesis", "done", "No hypothesis passed validation - none shown"
+                 + (f" ({n_rej} rejected)" if n_rej else ""))
+        else:
+            emit("hypothesis", "done",
+                 f"{_count(len(result['hypotheses']), 'hypothesis', 'hypotheses')} generated"
+                 + (f", {n_rej} rejected" if n_rej else ""))
         return {"hyp_result": result, "timings": add_timing(state, "hypothesis_generator", started)}
 
     def novelty_node(state):

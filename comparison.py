@@ -239,7 +239,7 @@ def _themes_of(report):
         titles = theme.get("paper_titles") or []
         text = " ".join(sentences) if sentences else " ".join(titles)
         texts.append(text or " ")
-        labels.append(_truncate(sentences[0]) if sentences else _truncate(titles[0] if titles else "(empty theme)"))
+        labels.append(theme.get("label") or (_truncate(sentences[0]) if sentences else _truncate(titles[0] if titles else "(empty theme)")))
         counts.append(theme.get("paper_count", len(titles)))
     return ids, labels, texts, counts
 
